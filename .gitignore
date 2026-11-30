@@ -7,3 +7,11 @@ __pycache__/
 *_chunks.jsonl
 pdf_to_chunks_progress.json
 pdf_to_chunks_failed.jsonl
+
+.env
+.env.*
+relations.csv
+api_responses.jsonl
+failed_chunks.jsonl
+relations_progress.sqlite3*
+relation_output/
