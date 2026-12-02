@@ -2,6 +2,18 @@
 
 将 A 股年报的正文和表格整理为 JSONL 分块，并用 Qwen 提取有原文依据的企业关系。
 
+## 数据示例
+
+以德华兔宝宝装饰新材股份有限公司（证券代码 002043）的 2023 年年度报告为例，可以依次查看年报原文、分块和关系记录。
+
+| 文件 | 内容 |
+| --- | --- |
+| [年度报告 PDF](examples/tubao-2023/reports/002043_德华兔宝宝装饰新材股份有限公司_2023.pdf) | 213 页。[深交所披露原文](https://disc.static.szse.cn/disc/disk03/finalpage/2024-04-24/cdd0d700-39ef-4579-a7b2-26b81b5f7ef5.PDF) |
+| [分块 JSONL](examples/tubao-2023/chunks/002043_德华兔宝宝装饰新材股份有限公司_2023_chunks.jsonl) | 121 个分块，包含 39 个正文分块和 82 个表格分块 |
+| [企业关系 CSV](examples/tubao-2023/results/002043_德华兔宝宝_2023年报_企业关联.csv) | 418 条关系记录，包含关系类型、分类、原文依据、状态和分块编号 |
+
+展示 CSV 中的 `relation_type` 保留归档抽取标签，`一级分类` 使用统一的展示名称。`current`、`substantive` 分别对应当前导出格式中的 `Current`、`Substantive`。
+
 ## 1. 将 PDF 转为 JSONL 分块
 
 在仓库根目录使用 Python 3.11 或以上版本。
@@ -11,12 +23,19 @@ python -m pip install -r requirements.txt
 python -m pdf_to_chunks --input-dir ./reports --output-dir ./chunks
 ```
 
-将 PDF 放在输入目录，建议使用 `证券代码_公司全称_年份.pdf`命名，例如 `123456_示例股份有限公司_2024.pdf`。
+将 PDF 放在输入目录，建议按 `证券代码_公司全称_年份.pdf` 命名。可将 `--input-dir` 指向 `./examples/tubao-2023/reports` 处理示例年报。
 批处理默认最多使用 8 个进程，可用 `--workers` 调整。
 
-如论文原流程使用了 CSMAR 公司简称表，在命令中追加 `--csmar-excel ./csmar.xlsx`。
-Excel 通过 `Symbol` 与 `ShortName` 匹配股票代码和简称，并根据 `EndDate` 优先选择年报对应年份的记录。
-省略该参数时，仍使用文件名中的公司全称、预设代词和从年报释义识别的代称。
+### 公司简称表（可选）
+
+如需使用公司简称表参与主体掩码，可通过 `--csmar-excel` 指定本地 Excel 文件。
+表中使用 `Symbol`（证券代码）、`ShortName`（证券简称）和 `EndDate`（截止日期）。程序按证券代码匹配简称，优先选用与报告年度一致的记录。
+
+```bash
+python -m pdf_to_chunks --input-dir ./reports --output-dir ./chunks --csmar-excel ./company_names.xlsx
+```
+
+省略该参数时，程序使用文件名中的公司全称、预设代词和从年报释义识别的代称。
 
 ### 分块流程
 
@@ -36,14 +55,14 @@ Excel 通过 `Symbol` 与 `ShortName` 匹配股票代码和简称，并根据 `E
 
 ## 2. 从分块抽取企业关系
 
-抽取模块使用 Python 3.11+ 标准库，直接读取前一步的 JSONL，已有分块时可以从这一步开始。仓库中的 `examples` 目录也提供了一份虚构年报分块。
-用运行环境的 `DASHSCOPE_API_KEY`（或 `QWEN_API_KEY`）提供阿里云百炼密钥，并在仓库根目录运行：
+抽取模块使用 Python 3.11+ 标准库，直接读取分块 JSONL。通过环境变量 `DASHSCOPE_API_KEY`（或 `QWEN_API_KEY`）提供阿里云百炼密钥，并在仓库根目录运行以下命令。
 
 ```bash
 python -m extract_relations --chunks-dir ./chunks --output-dir ./relation_output
 ```
 
-将 `--chunks-dir ./chunks` 替换为 `--chunks-dir ./examples` 可运行示例。调用会把年报分块文本发送到所配置的 API，并可能产生费用。
+将 `--chunks-dir` 指向 `./examples/tubao-2023/chunks` 可直接使用上述年报分块，指向 `./examples` 可使用[虚构样例](examples/synthetic_report.jsonl)。
+调用会把分块文本发送到所配置的 API，并可能产生费用。
 默认模型为 `qwen-plus`，可用 `--model` 或 `QWEN_MODEL` 指定模型 ID。默认使用中国内地的旧版 DashScope 兼容地址。
 使用阿里云百炼工作空间专属域名或其他地域时，通过 `--base-url` 或 `QWEN_BASE_URL` 配置控制台提供的地址，例如 `https://<WorkspaceId>.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`。
 [阿里云百炼兼容接口文档](https://www.alibabacloud.com/help/en/model-studio/qwen-api-via-openai-chat-completions)
@@ -55,12 +74,12 @@ python -m extract_relations --chunks-dir ./chunks --output-dir ./relation_output
 
 | 文件 | 内容 |
 | --- | --- |
-| `relations.csv` | 每行一条关联，保留来源、公司名称、证券代码、报告年度、原始分块编号和附录二的六个字段 |
+| `relations.csv` | 每行一条关联，保留来源、公司名称、证券代码、报告年度、原始分块编号和六个关系字段 |
 | `api_responses.jsonl` | 模型原始文本和结束原因，含触发拆分的原始响应 |
 | `failed_chunks.jsonl` | 当前运行中未完成的分块或无法读取的输入文件及错误 |
 | `relations_progress.sqlite3` | 每个成功分块的结果及原始响应，用于续跑 |
 
-提示词采用论文附录二的 `Subject`、`Related_company`、`Type`、`Evidence`、`Current`、`Substantive`，并参考附录三设置章节重点。
+关系字段包括 `Subject`（关系主体）、`Related_company`（关联实体）、`Type`（关系类型）、`Evidence`（原文依据）、`Current` 和 `Substantive`。抽取时根据年报章节指定重点关系类型。
 `Current` 表示报告年度内是否存续，`Substantive` 表示是否已实际发生。关系端点和证据保留分块中的主体掩码 `上市公司Z`，原公司名可在 `company_name` 中查阅。
 
 使用相同输入、模型配置和输出目录重跑时，已校验并写入进度库的分块会复用，包括返回 `[]` 的分块。输出截断或不符合格式时，程序会尝试拆分正文或表格，临时网络错误及限流会重试。
@@ -78,9 +97,9 @@ python -m unittest discover -s tests
 | 模块 | 职责 |
 | --- | --- |
 | `pdf.py` | PDF 提取、表格清洗与合并 |
-| `masking.py` | 公司信息识别、CSMAR 简称查询和主体掩码 |
+| `masking.py` | 公司信息识别、公司简称查询和主体掩码 |
 | `text.py` | 正文清洗、章节与目录识别 |
 | `chunks.py` | 正文分块、表格打包、内容去重 |
 | `pipeline.py`、`storage.py` | 并行处理、JSONL 输出与断点续跑 |
-| `extract_relations/prompt.py` | 论文附录的抽取提示词和章节重点 |
+| `extract_relations/prompt.py` | 关系类别、抽取提示词和章节重点 |
 | `extract_relations/client.py`、`extract_relations/__main__.py` | Qwen 调用、解析、续跑及结果导出 |
